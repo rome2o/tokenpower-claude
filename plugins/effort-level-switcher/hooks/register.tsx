@@ -9,6 +9,18 @@ const SHORT = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh', max:
 
 const LEVELS: readonly Level[] = ['low', 'medium', 'high', 'xhigh', 'max']
 const NAMES: Record<Level, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
+// The mod only picks levels inside this range. Set with /effort-optimizer min, max or range; medium to max until then.
+let minLevel: Level = 'medium'
+let maxLevel: Level = 'max'
+function clampLevel(level: Level): Level {
+  const i = LEVELS.indexOf(level)
+  if (i < LEVELS.indexOf(minLevel)) return minLevel
+  if (i > LEVELS.indexOf(maxLevel)) return maxLevel
+  return level
+}
+function rangeText() {
+  return minLevel === maxLevel ? NAMES[minLevel] : `${NAMES[minLevel]} to ${NAMES[maxLevel]}`
+}
 
 const APPLIED_MS = 15000
 const ACCENT = '#d97757'
@@ -195,6 +207,7 @@ Ask these four questions in this order and stop at the first yes:
 4. Everything else is medium: everyday writing, repurposing content, meeting summaries with decisions and next steps, standard reports in a set format, quick research before a call. If you are not sure, medium.
 
 A task being long does not make it high. Rule-following work stays low or medium.
+You may only answer from ${minLevel} up to ${maxLevel}. Where the rules above name a level outside that range, answer the nearest level inside it.
 If the prompt only approves, answers a question, or says to go on with earlier work (yes, go, ok, do it, option 2), answer keep.
 
 The chat runs at: ${now || 'unknown'}
@@ -219,7 +232,7 @@ function parsePick(text: string): Pick | null {
     const j = JSON.parse(m[0]) as { level?: unknown; why?: unknown }
     const level = asLevel(j.level)
     if (!level) return null
-    return { level, why: cleanWhy(typeof j.why === 'string' ? j.why : '') }
+    return { level: clampLevel(level), why: cleanWhy(typeof j.why === 'string' ? j.why : '') }
   } catch {
     return null
   }
@@ -328,6 +341,9 @@ export const register: Register = on => {
     })
     enabled = (await $.store.get('enabled')) !== false
     mode = (await $.store.get('mode')) === 'auto' ? 'auto' : 'suggest'
+    minLevel = asLevel(await $.store.get('minLevel')) || 'medium'
+    maxLevel = asLevel(await $.store.get('maxLevel')) || 'max'
+    if (LEVELS.indexOf(minLevel) > LEVELS.indexOf(maxLevel)) maxLevel = minLevel
     await readSwitch($).catch(() => undefined)
     $.clock.every(3000, () => {
       void readSwitch($).catch(() => undefined)
@@ -397,6 +413,19 @@ export const register: Register = on => {
             : 'Effort Level Switcher: suggest. When a prompt needs another level, a Switch button shows above the prompt.',
       }
     }
+    const [word = '', ...rest] = arg.split(/\s+/)
+    if (word === 'min' || word === 'max' || word === 'range') {
+      const help = `Effort Level Switcher picks from ${rangeText()}. Type /effort-optimizer min <level>, max <level> or range <low> <high>, with levels low, medium, high, xhigh, max.`
+      const lo = word === 'range' ? asLevel(rest[0]) : word === 'min' ? asLevel(rest[0]) : minLevel
+      const hi = word === 'range' ? asLevel(rest[1]) : word === 'max' ? asLevel(rest[0]) : maxLevel
+      if (!lo || !hi) return { text: help }
+      if (LEVELS.indexOf(lo) > LEVELS.indexOf(hi)) return { text: `The lowest level cannot be above the highest. ${help}` }
+      minLevel = lo
+      maxLevel = hi
+      await $.store.set('minLevel', lo)
+      await $.store.set('maxLevel', hi)
+      return { text: `Effort Level Switcher: the mod will pick from ${rangeText()}.` }
+    }
     if (arg === 'off' || arg === 'on') {
       enabled = arg === 'on'
       await $.store.set('enabled', enabled)
@@ -413,8 +442,9 @@ export const register: Register = on => {
       text: [
         `Effort Level Switcher is ${enabled ? 'on' : 'off'}, mode: ${mode}.`,
         `This chat runs at: ${now ? NAMES[now] : 'unknown yet'}${value ? ` (held by the mod: ${NAMES[value]})` : ''}.`,
+        `Levels the mod picks from: ${rangeText()}.`,
         `Effort setting: ${rowKey || 'not found, the mod sets the level on each request'}.`,
-        'Type /effort-optimizer auto, suggest, off or on.',
+        'Type /effort-optimizer auto, suggest, off, on, min <level>, max <level> or range <low> <high>.',
       ].join('\n'),
     }
   })
