@@ -15,7 +15,7 @@
       "name": "effort-level-switcher",
       "source": "./plugins/effort-level-switcher",
       "description": "Reads each prompt, picks the effort level it needs with a four-question framework, and offers Switch to that level, or sets it by itself in auto mode",
-      "version": "0.1.0"
+      "version": "0.2.0"
     },
     {
       "name": "subagent-model-router",
